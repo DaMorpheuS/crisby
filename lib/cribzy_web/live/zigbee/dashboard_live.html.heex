@@ -1,0 +1,150 @@
+<div class="mx-auto max-w-5xl space-y-6">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-zinc-900">Zigbee Dashboard</h1>
+      <p class="mt-1 text-sm text-zinc-600">Coordinator diagnostics, pairing, and device discovery.</p>
+    </div>
+    <.link navigate={~p"/"} class="text-sm font-semibold text-brand hover:underline">
+      Back home
+    </.link>
+  </div>
+
+  <.panel title="Coordinator">
+    <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">Connection</dt>
+        <dd class="mt-1 font-medium text-zinc-900">
+          {format_connection(@registry.connection)}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">Network state</dt>
+        <dd class="mt-1 font-medium text-zinc-900">{@registry.network_state}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">Coordinator IEEE</dt>
+        <dd class="mt-1 font-mono text-sm text-zinc-900">{format_ieee(@registry.coordinator_ieee)}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">EZSP version</dt>
+        <dd class="mt-1 font-medium text-zinc-900">{@registry.ezsp_version || "—"}</dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">PAN / Channel</dt>
+        <dd class="mt-1 font-medium text-zinc-900">
+          {if @registry.pan_id, do: "0x#{Integer.to_string(@registry.pan_id, 16)}", else: "—"} / {@registry.channel || "—"}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-xs uppercase tracking-wide text-zinc-500">Serial</dt>
+        <dd class="mt-1 font-mono text-sm text-zinc-900">
+          {@serial_port || "not configured"} @ {@baud_rate}
+          <%= if @mock? do %>
+            <span class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">mock</span>
+          <% end %>
+        </dd>
+      </div>
+    </dl>
+
+    <%= if @registry.last_error do %>
+      <p class="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{@registry.last_error}</p>
+    <% end %>
+
+    <div class="mt-6 flex flex-wrap gap-3">
+      <button
+        type="button"
+        phx-click="permit_join"
+        class="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+        disabled={@registry.connection != :connected}
+      >
+        <%= if permit_join_active?(@permit_join_until || @registry.permit_join_until) do %>
+          Permit join ({permit_join_remaining(@permit_join_until || @registry.permit_join_until)}s left)
+        <% else %>
+          Permit join
+        <% end %>
+      </button>
+    </div>
+  </.panel>
+
+  <.panel title="Network setup">
+    <div class="space-y-4">
+      <div>
+        <p class="text-sm text-zinc-600">Form a fresh network (re-pair all devices).</p>
+        <button
+          type="button"
+          phx-click="bootstrap_fresh"
+          class="mt-2 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+        >
+          Form fresh network
+        </button>
+      </div>
+
+      <.form for={%{}} as={:backup} phx-submit="restore_backup" class="space-y-2">
+        <label class="block text-sm font-medium text-zinc-700">
+          Restore Open Coordinator Backup (Z2M / ZHA JSON)
+        </label>
+        <textarea
+          name="backup[json]"
+          rows="6"
+          placeholder='Paste coordinator_backup.json contents...'
+          class="mt-1 w-full rounded-lg border border-zinc-300 font-mono text-xs"
+        ></textarea>
+        <button
+          type="submit"
+          class="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-800 hover:bg-zinc-50"
+        >
+          Restore backup
+        </button>
+      </.form>
+    </div>
+  </.panel>
+
+  <.panel title={"Devices (#{length(@devices)})"}>
+    <%= if @devices == [] do %>
+      <p class="text-sm text-zinc-500">No devices discovered yet. Enable permit join and pair a device.</p>
+    <% else %>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-left text-sm">
+          <thead class="border-b border-zinc-200 text-xs uppercase text-zinc-500">
+            <tr>
+              <th class="py-2 pr-4">IEEE</th>
+              <th class="py-2 pr-4">NWK</th>
+              <th class="py-2 pr-4">Manufacturer</th>
+              <th class="py-2 pr-4">Model</th>
+              <th class="py-2">Last seen</th>
+            </tr>
+          </thead>
+          <tbody>
+            <%= for device <- @devices do %>
+              <tr class="border-b border-zinc-100">
+                <td class="py-2 pr-4 font-mono text-xs">{Devices.format_ieee(device.ieee_address)}</td>
+                <td class="py-2 pr-4">{if device.nwk_address, do: "0x#{Integer.to_string(device.nwk_address, 16)}", else: "—"}</td>
+                <td class="py-2 pr-4">{device.manufacturer || "—"}</td>
+                <td class="py-2 pr-4">{device.model || "—"}</td>
+                <td class="py-2">{format_datetime(device.last_seen_at)}</td>
+              </tr>
+            <% end %>
+          </tbody>
+        </table>
+      </div>
+    <% end %>
+  </.panel>
+
+  <.panel title="Event log">
+    <%= if @events == [] do %>
+      <p class="text-sm text-zinc-500">No events recorded yet.</p>
+    <% else %>
+      <ul class="max-h-64 space-y-2 overflow-y-auto text-sm">
+        <%= for event <- @events do %>
+          <li class="rounded-lg bg-zinc-50 px-3 py-2">
+            <span class="font-mono text-xs text-zinc-500">{format_datetime(event.inserted_at)}</span>
+            <span class="ml-2 font-semibold text-zinc-800">{event.event_type}</span>
+            <%= if event.payload do %>
+              <span class="ml-2 text-zinc-600">{Jason.encode!(event.payload)}</span>
+            <% end %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+  </.panel>
+</div>
